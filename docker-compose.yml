@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: "8000"
+      DATABASE_PATH: /tmp/ai-rag.db
+      SEED_DEMO_DATA: "true"
+      # Add your own fresh provider key here for local Docker runs, or leave
+      # unset to use grounded local-extractive answers:
+      # GROQ_API_KEY: ${GROQ_API_KEY:-}
