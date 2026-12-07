@@ -170,6 +170,11 @@ def create_app(settings: Settings | None = None, *, llm_transport: Any | None = 
                 "scannedPdfFallback": ocr_available(),
             },
             "maxUploadMb": settings.max_upload_mb,
+            "auth": {
+                "requireAuth": settings.require_auth,
+                "jwtSecretConfigured": bool(settings.jwt_secret),
+            },
+            "corsOrigins": list(settings.cors_origins),
             "webFallback": settings.web_fallback,
             "answerStyle": "concise",
             "maxAnswerChars": MAX_ANSWER_CHARS,

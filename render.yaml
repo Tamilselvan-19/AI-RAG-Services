@@ -17,3 +17,8 @@ services:
         value: "true"
       - key: LLM_TIMEOUT_SECONDS
         value: "45"
+      # Set this in the Render dashboard (not in git) to a random value of at
+      # least 32 characters. The app refuses to start with placeholder/short
+      # secrets from the environment.
+      - key: JWT_SECRET
+        sync: false

@@ -1,11 +1,23 @@
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+PLACEHOLDER_JWT_SECRETS = {
+    "change-me",
+    "changeme",
+    "secret",
+    "your-secret-key",
+    "replace-with-a-random-secret",
+    "replace-with-a-random-secret-at-least-32-characters",
+}
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -63,10 +75,14 @@ class Settings:
             expire_ms = _env_int("JWT_EXPIRATION_MS", 86_400_000)
             expire_seconds = max(60, expire_ms // 1000)
 
-        cors_raw = os.getenv("ALLOWED_ORIGINS", "*")
+        cors_raw = os.getenv("ALLOWED_ORIGINS")
+        if cors_raw is None:
+            # On Render, restrict CORS to the service's own origin by default
+            # instead of the local-development wildcard.
+            cors_raw = os.getenv("RENDER_EXTERNAL_URL") or "*"
         cors_origins = tuple(origin.strip() for origin in cors_raw.split(",") if origin.strip()) or ("*",)
 
-        return cls(
+        settings = cls(
             database_path=database_path,
             jwt_secret=os.getenv("JWT_SECRET") or os.getenv("APP_JWT_SECRET"),
             jwt_expire_seconds=expire_seconds,
@@ -77,10 +93,40 @@ class Settings:
             max_upload_mb=_env_float("MAX_UPLOAD_MB", 10.0),
             web_fallback=_env_bool("WEB_FALLBACK", True) and not _env_bool("DISABLE_WEB_FALLBACK", False),
         )
+        settings.validate_startup_secret()
+        return settings
 
     @property
     def max_upload_bytes(self) -> int:
         return max(1, int(self.max_upload_mb * 1024 * 1024))
+
+    def validate_startup_secret(self) -> None:
+        """Refuse placeholder/short JWT secrets; warn when none is configured.
+
+        There is no hard-coded default secret. When JWT_SECRET is unset, the
+        app falls back to a random per-process secret for local demos, which
+        means tokens stop working on restart. Placeholder values copied from
+        .env.example are rejected so a deployment cannot silently keep them.
+        """
+
+        secret = self.jwt_secret
+        if secret:
+            if secret.strip().lower() in PLACEHOLDER_JWT_SECRETS or len(secret) < 32:
+                raise RuntimeError(
+                    "Refusing to start with a placeholder or short JWT_SECRET. "
+                    "Set JWT_SECRET to a random value of at least 32 characters."
+                )
+            return
+
+        logger.warning(
+            "JWT_SECRET is not set; using an ephemeral per-process secret. "
+            "Tokens will not survive restarts. Set JWT_SECRET for deployed environments."
+        )
+        if os.getenv("RENDER") and not self.require_auth:
+            logger.warning(
+                "REQUIRE_AUTH is false on a deployed instance; API endpoints are "
+                "publicly callable. Set REQUIRE_AUTH=true for a non-demo deployment."
+            )
 
     def get_jwt_secret(self) -> str:
         if self.jwt_secret:
