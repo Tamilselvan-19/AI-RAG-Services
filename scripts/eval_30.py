@@ -1,12 +1,16 @@
 """Run 30 varied quality checks against a running RAG service.
 
 Usage:
-    python scripts/eval_30.py --base-url http://127.0.0.1:8027
-    python scripts/eval_30.py --base-url https://...onrender.com --expect-live
+    # Local, reproducible run (server started with WEB_FALLBACK=false):
+    WEB_FALLBACK=false python scripts/eval_30.py --base-url http://127.0.0.1:8027 --mode local
+    # Live-provider run (server must also have WEB_FALLBACK=false):
+    python scripts/eval_30.py --base-url https://...onrender.com --mode live
 
 The script exercises retrieval, general answers, all upload parsers, error
 handling, security, history, and auth. It writes a Markdown critique plus a
-JSON record under reports/.
+JSON record under reports/. Web fallback is not reproducible, so the health
+case fails when the server reports webFallback=true unless
+--no-require-no-web-fallback is passed explicitly.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import statistics
 import sys
 import time
 import uuid
+from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -80,9 +85,22 @@ def make_docx(text: str) -> bytes:
 
 
 class Evaluator:
-    def __init__(self, base_url: str, timeout: float, expect_live: bool):
+    def __init__(
+        self,
+        base_url: str,
+        timeout: float,
+        expect_live: bool,
+        *,
+        mode: str = "auto",
+        require_no_web_fallback: bool = True,
+    ):
         self.client = httpx.Client(base_url=base_url.rstrip("/"), timeout=timeout)
-        self.expect_live = expect_live
+        self.mode = mode
+        self.expect_live = expect_live or mode == "live"
+        self.require_no_web_fallback = require_no_web_fallback
+        self.health_body: dict = {}
+        self.run_mode = ""
+        self.web_fallback: bool | None = None
         self.results: list[Outcome] = []
         self.conversations: dict[str, str] = {
             "refund": "eval-refund-" + uuid.uuid4().hex[:8],
@@ -351,20 +369,44 @@ class Evaluator:
             self.record("health", "platform", False, f"health failed: {exc}")
             return
         health_latency = int((time.perf_counter() - health_started) * 1000)
+        self.health_body = health_body
+        self.web_fallback = health_body.get("webFallback")
+        providers = health_body.get("providers") or []
+        self.run_mode = str(
+            health_body.get("mode") or ("live-provider" if providers else "local-extractive")
+        )
+        provider_names = ",".join(item.get("name", "?") for item in providers)
 
         if health_body.get("status") != "ok":
             self.record("health", "platform", False, "status != ok")
         elif health_body.get("answerStyle") != "concise":
             self.record("health", "platform", False, f"answerStyle={health_body.get('answerStyle')!r}")
-        elif self.expect_live and not health_body.get("providers"):
+        elif self.require_no_web_fallback and self.web_fallback is True:
+            self.record(
+                "health",
+                "platform",
+                False,
+                "webFallback=true; reproducible eval requires WEB_FALLBACK=false on the server",
+                status=health.status_code,
+                latency_ms=health_latency,
+            )
+        elif self.mode == "local" and providers:
+            self.record(
+                "health",
+                "platform",
+                False,
+                f"mode=local but live providers are configured: {provider_names}",
+                status=health.status_code,
+                latency_ms=health_latency,
+            )
+        elif self.expect_live and not providers:
             self.record("health", "platform", False, "no live providers configured")
         else:
-            provider_names = ",".join(item.get("name", "?") for item in health_body.get("providers") or [])
             self.record(
                 "health",
                 "platform",
                 True,
-                f"ok; providers={provider_names or 'none'}; webFallback={health_body.get('webFallback')}",
+                f"ok; mode={self.run_mode}; providers={provider_names or 'none'}; webFallback={self.web_fallback}",
                 status=health.status_code,
                 latency_ms=health_latency,
             )
@@ -652,13 +694,19 @@ class Evaluator:
             for item in self.results
             if item.provider in {"local-extractive", "local-fallback", "wikipedia", "duckduckgo"}
         ]
+        provider_summary = Counter(item.provider or "(none)" for item in self.results if item.provider)
+        provider_summary_text = ", ".join(
+            f"{name} x{count}" for name, count in sorted(provider_summary.items())
+        ) or "(none recorded)"
 
         lines = [
             "# 30-case answer-quality evaluation",
             "",
             f"- Run: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
             f"- Base URL: {base_url}",
-            f"- Mode: {'live-provider expected' if self.expect_live else 'local/fallback allowed'}",
+            f"- Mode: {self.run_mode or 'unknown'} (requested: {self.mode}); live expected: {self.expect_live}",
+            f"- Web fallback: {self.web_fallback} (requirement enforced: {self.require_no_web_fallback})",
+            f"- Providers used: {provider_summary_text}",
             f"- Passed: **{passed}/{total} ({passed / max(1, total) * 100:.1f}%)**",
             f"- Median answer length: {median_chars} chars; p95: {p95_chars} chars",
             f"- Median latency: {median_ms} ms; p95: {p95_ms} ms",
@@ -727,7 +775,13 @@ class Evaluator:
             json.dumps(
                 {
                     "baseUrl": base_url,
+                    "mode": self.run_mode,
+                    "requestedMode": self.mode,
                     "expectLive": self.expect_live,
+                    "webFallback": self.web_fallback,
+                    "requireNoWebFallback": self.require_no_web_fallback,
+                    "health": self.health_body,
+                    "providerSummary": dict(sorted(provider_summary.items())),
                     "passed": passed,
                     "total": total,
                     "results": [asdict(item) for item in self.results],
@@ -748,10 +802,28 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://127.0.0.1:8027")
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--expect-live", action="store_true", help="Fail when answers fall back to local/web providers.")
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "local", "live"),
+        default="auto",
+        help="Expected run mode. 'live' implies --expect-live; 'local' fails if live providers are configured.",
+    )
+    parser.add_argument(
+        "--require-no-web-fallback",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Fail the health case when the server reports webFallback=true (default). Use --no-require-no-web-fallback only for non-reproducible smoke runs.",
+    )
     parser.add_argument("--report-dir", default="reports")
     args = parser.parse_args()
 
-    evaluator = Evaluator(args.base_url, args.timeout, args.expect_live)
+    evaluator = Evaluator(
+        args.base_url,
+        args.timeout,
+        args.expect_live,
+        mode=args.mode,
+        require_no_web_fallback=args.require_no_web_fallback,
+    )
     evaluator.run()
     evaluator.report(args.base_url, Path(args.report_dir))
     return 0 if all(item.ok for item in evaluator.results) else 1
