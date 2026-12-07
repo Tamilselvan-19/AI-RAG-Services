@@ -185,7 +185,7 @@ class VectorStore:
     query vectors are computed on demand for this demo-scale corpus.
     """
 
-    def __init__(self, db_path: str, chunk_words: int = 60, overlap_words: int = 12):
+    def __init__(self, db_path: str, chunk_words: int = 120, overlap_words: int = 12):
         self.db_path = db_path
         self.chunk_words = max(1, chunk_words)
         self.overlap_words = max(0, min(overlap_words, self.chunk_words - 1))

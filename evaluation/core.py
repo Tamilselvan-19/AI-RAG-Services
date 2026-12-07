@@ -27,7 +27,7 @@ from app.vectorstore import (
 EVALUATION_DIR = Path(__file__).resolve().parent
 DEFAULT_CORPUS_DIR = EVALUATION_DIR / "corpus" / "healthcare"
 DEFAULT_GOLD_PATH = EVALUATION_DIR / "gold" / "healthcare_questions.jsonl"
-DEFAULT_CHUNK_WORDS = 60
+DEFAULT_CHUNK_WORDS = 120
 DEFAULT_OVERLAP_WORDS = 12
 DEFAULT_TOP_K = 5
 
