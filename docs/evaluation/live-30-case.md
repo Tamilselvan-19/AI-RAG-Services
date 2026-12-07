@@ -1,5 +1,7 @@
 # 30-case answer-quality evaluation
 
+> Historical run — not a reproducible eval result. The health line below shows `webFallback=True`, so general answers may have come from the web fallback. Current reproducible results are reported separately by mode in the README results table and `docs/evaluation/local-30-case.md` (`WEB_FALLBACK=false`). `scripts/eval_30.py` now fails the health case when the server reports `webFallback=true` unless explicitly overridden.
+
 - Run: 2026-12-07T07:49:33+00:00
 - Base URL: https://ai-powered-rag-microservices-platform.onrender.com
 - Mode: live-provider expected
