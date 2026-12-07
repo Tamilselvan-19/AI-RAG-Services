@@ -1,0 +1,5 @@
+# Optional OCR dependencies for scanned PDFs and images.
+# These are deliberately separate from the lightweight production image.
+# Install with: pip install -r requirements-ocr.txt
+pymupdf>=1.24,<3
+rapidocr-onnxruntime>=1.2,<2

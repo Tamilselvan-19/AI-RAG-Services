@@ -12,7 +12,13 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
 from . import db
 from .config import Settings
-from .file_ingest import SUPPORTED_EXTENSIONS, FileIngestError, extract_text, normalize_source_id
+from .file_ingest import (
+    SUPPORTED_EXTENSIONS,
+    FileIngestError,
+    extract_text,
+    normalize_source_id,
+    ocr_available,
+)
 from .intent import Intent, IntentClassifier
 from .llm import MAX_ANSWER_CHARS, LlmRouter
 from .schemas import AuthRequest, ChatRequest, IngestRequest, QueryRequest
@@ -158,6 +164,11 @@ def create_app(settings: Settings | None = None, *, llm_transport: Any | None = 
             "vectorStore": "sqlite-tfidf",
             "fileIngestion": "/api/ingest/file",
             "supportedUploadExtensions": sorted(SUPPORTED_EXTENSIONS),
+            "ocr": {
+                "available": ocr_available(),
+                "engine": "rapidocr-onnxruntime + pymupdf",
+                "scannedPdfFallback": ocr_available(),
+            },
             "maxUploadMb": settings.max_upload_mb,
             "webFallback": settings.web_fallback,
             "answerStyle": "concise",
