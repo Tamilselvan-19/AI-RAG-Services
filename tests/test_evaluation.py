@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from evaluation.core import (
+    Bm25Retriever,
+    Chunk,
     build_retriever,
     chunk_documents,
     evaluate_retrieval,
@@ -27,6 +29,16 @@ def test_baseline_retrieval_metrics_are_measured():
     assert result["recall@5"] >= 0.90
     assert result["passage@5"] >= 0.90
     assert result["mrr"] >= 0.90
+
+
+def test_bm25_retriever_ranks_exact_terms_first():
+    chunks = [
+        Chunk("a.md", 0, "insulin pump prior authorization"),
+        Chunk("b.md", 0, "cardiac MRI prior authorization"),
+    ]
+    hits = Bm25Retriever(chunks).rank("insulin pump authorization", top_k=2)
+    assert hits
+    assert hits[0].chunk.source_id == "a.md"
 
 
 def test_route_classification_metrics_are_measured():
