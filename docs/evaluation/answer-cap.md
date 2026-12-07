@@ -1,6 +1,6 @@
 # Answer-cap truncation measurement
 
-- Run (UTC): 2026-12-07T16:28:46+00:00
+- Run (UTC): 2026-12-07T16:32:19+00:00
 - Mode: `offline-local` (no LLM provider, no network, no web fallback)
 - Cap under test: 700 characters (`MAX_ANSWER_CHARS`)
 - Corpus: 8 synthetic healthcare policy documents
@@ -12,9 +12,9 @@
 |---|---:|
 | Answers over 700 chars | 0/40 (0.000) |
 | Truncated again by the 700-char cap | 0/40 (0.000) |
-| Mean local answer length | 233.9 chars |
-| Max local answer length | 386 chars |
-| Answers containing ≥80% of the labeled evidence tokens | 33/40 (0.825) |
+| Mean local answer length | 172.9 chars |
+| Max local answer length | 319 chars |
+| Answers containing ≥80% of the labeled evidence tokens | 34/40 (0.850) |
 
 Local extractive answers never reach the 700-character cap in this run, so the cap truncates **0%** of local answers. That is expected: `extractive_answer` already prefers one or two short sentences and cleans at 420 characters. The missing-evidence count is a retrieval/answer-selection issue, not a cap issue.
 
@@ -49,13 +49,12 @@ These are not cap truncations; the extractor chose a different sentence or the e
 
 | Question | Gold source | Local answer |
 |---|---|---|
-| What is the turnaround time for an urgent cardiac MRI review? | cardiac-prior-auth.md | Applies to commercial plans. ## Cardiac MRI Prior authorization for cardiac MRI is delegated to eviCore healthcare. |
-| Who reviews oncology prior authorization requests? | oncology-prior-auth.md | Oncology Prior Authorization and Site-of-Service Policy Policy ID: HC-ONC-022. |
-| When is PET/CT covered for initial cancer staging? | oncology-prior-auth.md | If Carelon does not decide within the required period, the request is treated as approved for the requested service, subject to eligibility and benefit limits. ## PET and CT imaging PET/CT for initial staging is covered when the member has a newly diagnosed malignancy and the |
-| How quickly is a standard oncology prior authorization decided? | oncology-prior-auth.md | Oncology Prior Authorization and Site-of-Service Policy Policy ID: HC-ONC-022. |
-| What prior authorization criteria apply to insulin pumps? | pharmacy-formulary.md | Applies to commercial plans. ## Insulin pumps and supplies Insulin pump therapy requires prior authorization. |
-| When is video required for a telehealth visit? | telehealth-policy.md | member's location at the start of the visit. ## Cost sharing Telehealth visits have the same copayment and coinsurance as equivalent in-person services. Behavioral health telehealth visits have a 0 dollar copayment for the first 20 visits each year. |
-| Do ACIP vaccines have cost sharing? | preventive-care.md | member's location at the start of the visit. ## Cost sharing Telehealth visits have the same copayment and coinsurance as equivalent in-person services. Behavioral health telehealth visits have a 0 dollar copayment for the first 20 visits each year. |
+| What is the turnaround time for an urgent cardiac MRI review? | cardiac-prior-auth.md | Urgent status requires documentation of an immediate threat to the member's health. Cardiac MRI is approved when the member has persistent cardiac symptoms after at least 6 weeks of guideline-directed conservative therapy, or when a prior echocardiogram is inconclusive and the MRI will change management. |
+| When is PET/CT covered for initial cancer staging? | oncology-prior-auth.md | Colorectal cancer screening is covered starting at age 45. A screening colonoscopy is covered every 10 years, and a stool-based test is covered annually. |
+| How many days does a provider have to file a clean claim? | claims-appeals.md | Clean claims are paid within 30 calendar days. A claim that is not paid or denied within 30 calendar days accrues simple interest at the rate required by state law. |
+| When must a formal first-level appeal be filed? | claims-appeals.md | The first-level appeal is decided within 30 calendar days, and an expedited appeal is decided within 72 hours. |
+| What prior authorization criteria apply to insulin pumps? | pharmacy-formulary.md | Insulin pump therapy requires prior authorization. |
+| When is video required for a telehealth visit? | telehealth-policy.md | A telehealth visit cannot be used to satisfy a prior authorization requirement that explicitly requires an in-person evaluation. |
 
 ## Reproduce
 

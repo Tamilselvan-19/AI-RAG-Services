@@ -84,13 +84,65 @@ def _looks_like_noise(sentence: str) -> bool:
     return False
 
 
+def _heading_body_start(segment: str) -> str | None:
+    """Return the body sentence after a flattened Markdown heading.
+
+    The production chunker joins lines with spaces, so a heading and the first
+    body sentence arrive as one fragment (for example, "## Cardiac MRI Prior
+    authorization ..."). This drops the title-case heading phrase and keeps the
+    sentence that follows it. It returns None for heading-only fragments.
+    """
+
+    tokens = list(re.finditer(r"\S+", segment or ""))
+    if len(tokens) < 3:
+        return None
+
+    def _core(token: str) -> str:
+        return token.strip("\"'([{*")
+    
+    def _starts_upper(token: str) -> bool:
+        core = _core(token)
+        return bool(core and core[0].isupper())
+
+    def _starts_lower(token: str) -> bool:
+        core = _core(token)
+        return bool(core and core[0].islower())
+
+    for index in range(1, len(tokens) - 1):
+        token = tokens[index].group(0)
+        core = _core(token)
+        if not _starts_upper(token) or not _starts_lower(tokens[index + 1].group(0)):
+            continue
+        if core.isupper() and "/" not in core and len(core) <= 4:
+            continue
+        remainder = segment[tokens[index].start():]
+        if "." not in remainder:
+            return None
+        return remainder
+    return None
+
+
 def _candidate_sentences(text: str) -> list[str]:
-    raw_parts = re.split(r"\n+|(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])", text or "")
+    # Remove policy furniture that the chunker flattened into the body text.
+    prepared = re.sub(r"\bPolicy ID:\s*[^.]*\.", " ", text or "")
+    prepared = re.sub(r"\bEffective date:\s*[^.]*\.", " ", prepared)
+    prepared = re.sub(r"\bApplies to[^.]*\.", " ", prepared)
+    # Headings were separate lines before chunking; restore line boundaries so
+    # heading-only fragments can be dropped without dropping the body sentence.
+    prepared = re.sub(r"\s+(#{1,6}\s+)", r"\n\1", prepared)
+
     sentences: list[str] = []
-    for raw in raw_parts:
-        cleaned = _clean_fragment(raw)
-        if cleaned and not _looks_like_noise(cleaned):
-            sentences.append(cleaned)
+    for line in re.split(r"\n+", prepared):
+        stripped = line.lstrip()
+        if re.match(r"#{1,6}\s+", stripped):
+            body = _heading_body_start(re.sub(r"^#{1,6}\s+", "", stripped))
+            if body is None:
+                continue
+            line = body
+        for raw in re.split(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])", line):
+            cleaned = _clean_fragment(raw)
+            if cleaned and not _looks_like_noise(cleaned):
+                sentences.append(cleaned)
     return sentences
 
 
@@ -184,7 +236,13 @@ def extractive_answer(query: str, chunks: Iterable[Any], max_sentences: int = MA
 
     query_tokens = {token for token in tokenize(query) if token not in STOPWORDS and len(token) > 2}
     query_phrases = _query_phrases(query)
-    wants_number = bool(re.search(r"\b(how many|how much|how long|when|what time)\b", query, re.I))
+    wants_number = bool(
+        re.search(
+            r"\b(how many|how much|how long|how quickly|how soon|when|what time|turnaround|deadline)\b",
+            query,
+            re.I,
+        )
+    )
     asks_definition = bool(re.match(r"^(what|who)\s+(is|are|was|were)\b", query.strip(), re.I))
 
     # Refuse a specific sub-policy that the retrieved documents never mention
@@ -241,6 +299,7 @@ def extractive_answer(query: str, chunks: Iterable[Any], max_sentences: int = MA
 
     chosen.sort(key=lambda item: item[2])
     answer = " ".join(item[3] for item in chosen).strip()
+    answer = re.sub(r"\s+#{1,6}\s+", " ", answer)
     return clean_answer(answer, max_chars=420) or "I don't know based on the provided documents."
 
 
