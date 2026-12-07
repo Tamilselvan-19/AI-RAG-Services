@@ -52,6 +52,15 @@ class ScoredChunk:
     score: float
 
 
+@dataclass(frozen=True)
+class RankedText:
+    """A ranked text row from the lexical retriever."""
+
+    index: int
+    score: float
+    rank_score: float
+
+
 def tokenize(text: str) -> list[str]:
     prepared = text or ""
     lowered = prepared.lower()
@@ -120,6 +129,54 @@ def _cosine(left: dict[str, float], right: dict[str, float]) -> float:
     return sum(value * right.get(feature, 0.0) for feature, value in left.items())
 
 
+def rank_tfidf_texts(
+    query: str,
+    texts: list[str],
+    top_k: int = 5,
+    threshold: float = 0.0,
+) -> list[RankedText]:
+    """Rank plain texts with the same TF-IDF + coverage score as the app.
+
+    This small public helper lets evaluation code use exactly the production
+    scorer without creating a SQLite database or changing retrieval behavior.
+    """
+
+    query_text = (query or "").strip()
+    if not query_text or not texts:
+        return []
+
+    corpus_tokens = [tokenize(text or "") for text in texts]
+    idf = _idf(corpus_tokens)
+    query_tokens = tokenize(query_text)
+    query_vector = _vector(query_tokens, idf)
+    if not query_vector:
+        return []
+    query_content = {
+        token for token in query_tokens if token not in STOPWORDS and len(token) > 2
+    }
+
+    scored: list[RankedText] = []
+    for index, tokens in enumerate(corpus_tokens):
+        score = _cosine(query_vector, _vector(tokens, idf))
+        if score <= threshold:
+            continue
+        coverage = (
+            len(query_content & set(tokens)) / len(query_content)
+            if query_content
+            else 0.0
+        )
+        scored.append(
+            RankedText(
+                index=index,
+                score=float(score),
+                rank_score=float((coverage * 1.5) + score),
+            )
+        )
+
+    scored.sort(key=lambda item: item.rank_score, reverse=True)
+    return scored[: max(1, top_k)]
+
+
 class VectorStore:
     """Small SQLite-backed TF-IDF store.
 
@@ -163,43 +220,25 @@ class VectorStore:
         if not rows:
             return []
 
-        corpus_tokens = [tokenize(row["text"]) for row in rows]
-        idf = _idf(corpus_tokens)
-        query_tokens = tokenize(query_text)
-        query_vector = _vector(query_tokens, idf)
-        if not query_vector:
-            return []
-        query_content = {token for token in query_tokens if token not in STOPWORDS and len(token) > 2}
-
-        scored: list[tuple[float, ScoredChunk]] = []
-        for row, tokens in zip(rows, corpus_tokens):
-            score = _cosine(query_vector, _vector(tokens, idf))
-            if score <= threshold:
-                continue
-            # Prefer chunks that contain more of the question's content words.
-            # This stops a tiny JSON blob (one matching field) from outranking
-            # the actual policy paragraph that answers the question.
-            coverage = (
-                len(query_content & set(tokens)) / len(query_content)
-                if query_content
-                else 0.0
-            )
-            rank = (coverage * 1.5) + score
-            scored.append(
-                (
-                    rank,
-                    ScoredChunk(
-                        id=row["id"],
-                        source_id=row["sourceId"],
-                        chunk_index=row["chunkIndex"],
-                        text=row["text"],
-                        score=float(score),
-                    ),
+        ranked = rank_tfidf_texts(
+            query_text,
+            [str(row["text"]) for row in rows],
+            top_k=max(1, top_k),
+            threshold=threshold,
+        )
+        results: list[ScoredChunk] = []
+        for hit in ranked:
+            row = rows[hit.index]
+            results.append(
+                ScoredChunk(
+                    id=row["id"],
+                    source_id=row["sourceId"],
+                    chunk_index=row["chunkIndex"],
+                    text=row["text"],
+                    score=hit.score,
                 )
             )
-
-        scored.sort(key=lambda item: item[0], reverse=True)
-        return [chunk for _rank, chunk in scored[: max(1, top_k)]]
+        return results
 
     def relevant_context(self, query: str, top_k: int = 5) -> str:
         results = self.search(query, top_k=top_k, threshold=0.0)

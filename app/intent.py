@@ -87,6 +87,7 @@ class IntentClassifier:
     # The Java version used MiniLM cosine scores; this Python store uses
     # lexical TF-IDF cosine, whose scale is lower for short questions.
     rag_floor = 0.20
+    coverage_floor = 0.50
 
     def classify(self, query: str, vectorstore: VectorStore | None = None) -> IntentDecision:
         normalized = (query or "").strip().lower()
@@ -105,7 +106,7 @@ class IntentClassifier:
                 # A strong document match wins over broad "why/which/what"
                 # general-question patterns (e.g. "Why is FastAPI fast?"
                 # after uploading the FastAPI README).
-                if coverage >= 0.5 and results[0].score >= 0.05:
+                if coverage >= self.coverage_floor and results[0].score >= 0.05:
                     best = results[0]
                     return IntentDecision(
                         Intent.RAG_QUERY,

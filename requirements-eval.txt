@@ -1,0 +1,5 @@
+# Optional dependencies for the offline retrieval experiments.
+# The production service does not need these; install them in a separate
+# evaluation environment with: pip install -r requirements-eval.txt
+fastembed>=0.9,<1
+numpy>=2,<3
